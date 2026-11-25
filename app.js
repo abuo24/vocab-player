@@ -225,7 +225,7 @@ document.body.classList.toggle("playing",playing);
 }
 /* ---------- screen-off mode: real audio track (keeps playing when locked) ---------- */
 const JSD="https://cdn.jsdelivr.net/npm/mespeak@2.0.2/";
-const SR=24000,BG_MAX=150;
+const SR=24000,BG_MAX=400,BG_PART=30,BG_AHEAD=3;
 let audio=null;
 function A(){
 if(audio)return audio;
@@ -380,6 +380,7 @@ if(T.net){try{return await netClip(text,kind)}catch(e){return new Int16Array(0)}
 return clipFor(ms,text,kind);
 }
 async function renderTrack(ms,part,id){
+if(clipCache.size>500)clipCache.clear();
 const segs=[],marks=[],items=[];let len=0;
 const sil=sec=>{const n=Math.round(sec*SR);if(n>0){segs.push(new Int16Array(n));len+=n}};
 const ans=answerKind();
@@ -417,48 +418,68 @@ async function buildBg(){
 invalidateBg();
 const id=T.buildId;
 if(!queue.length)return;
-let order=queue.slice(pos);if(S.loop)order=order.concat(queue.slice(0,pos));
-const capped=order.length>BG_MAX;order=order.slice(0,BG_MAX);
+T.order=queue.slice(pos);if(S.loop)T.order=T.order.concat(queue.slice(0,pos));
+T.next=0;T.filling=false;
 T.valid=true;T.building=true;playing=true;updatePlayBtn();requestWake();
-let ms=null;
+T.ms=null;
 T.net=false;
 if(S.bgVoice==="natural"){
-setBgStatus("Preparing the natural voice\u2026");
-const it0=words[order[0]];
+setBgStatus("Preparing the natural voice…");
+const it0=words[T.order[0]];
 try{await netClip(it0.w,"word");T.net=true}catch(e){T.net=false}
 if(id!==T.buildId)return;
 }
 if(!T.net){
 if(S.bgVoice==="natural")toast("Natural voice unavailable here, using the offline voice");
-setBgStatus("Loading the offline voice\u2026");
+setBgStatus("Loading the offline voice…");
 }
-try{if(!T.net)ms=await loadEngine()}catch(e){
+try{if(!T.net)T.ms=await loadEngine()}catch(e){
 if(id!==T.buildId)return;
 T.building=false;T.valid=false;playing=false;updatePlayBtn();
-setBgStatus("Couldn\u2019t load the offline voice. Check your internet and try again, or turn off Screen-off.","err");return;
+setBgStatus("Couldn’t load the offline voice. Check your internet and try again, or turn off Screen-off.","err");return;
 }
 if(id!==T.buildId)return;
-let i=0,first=true;
-while(i<order.length){
-const n=first?6:BG_MAX;first=false;
-const part=order.slice(i,i+n);
-const tr=await renderTrack(ms,part,id);
+fillAhead(id);
+}
+/* Prepares the whole playlist in parts of BG_PART words, a few parts ahead of what is playing,
+   so every word is played (no fixed cap) and memory stays small. */
+async function fillAhead(id){
+if(T.filling||id!==T.buildId)return;
+T.filling=true;
+try{
+while(id===T.buildId&&T.next<T.order.length&&(T.tracks.length-T.ti)<=BG_AHEAD){
+const n=T.next===0?6:BG_PART;
+const part=T.order.slice(T.next,T.next+n);
+const tr=await renderTrack(T.ms,part,id);
 if(id!==T.buildId)return;
-i+=part.length;
+T.next+=part.length;
 if(!tr)continue;
 T.tracks.push(tr);
-const dur=T.tracks.reduce((a,t)=>a+t.dur,0);
-if(i<order.length)setBgStatus(`Preparing audio\u2026 ${i}/${order.length} words. Keep the screen on until it says Ready.`);
-else setBgStatus(`Ready: ${order.length} words, ${fmtDur(dur)}. You can lock your phone now.${capped?" (Plays the next "+BG_MAX+" words.)":""}`,"ok");
-if(T.tracks.length===1)startTrack(0,0,playing);
+bgStatusLine();
+if(T.tracks.length===1&&!isTrackSrc()){T.waiting=false;startTrack(0,0,playing)}
 else if(T.waiting){T.waiting=false;startTrack(T.tracks.length-1,0,playing)}
 }
-T.done=true;T.building=false;
-if(!T.tracks.length){T.valid=false;playing=false;updatePlayBtn();setBgStatus("Nothing to play.","err")}
+if(id===T.buildId&&T.next>=T.order.length){T.done=true;T.building=false;bgStatusLine()}
+if(id===T.buildId&&!T.tracks.length&&T.done){T.valid=false;playing=false;updatePlayBtn();setBgStatus("Nothing to play.","err")}
+}finally{if(id===T.buildId)T.filling=false}
+}
+function bgStatusLine(){
+const total=T.order.length,ready=Math.min(T.next,total);
+if(T.next>=total)setBgStatus(`Ready: all ${total} words. You can lock your phone.`,"ok");
+else if(T.tracks.length-T.ti>=2)setBgStatus(`Playing ${total} words (${ready} prepared, the rest is prepared as it plays). You can lock your phone.`,"ok");
+else setBgStatus(`Preparing audio… ${ready}/${total} words. Keep the screen on for a moment.`);
+}
+function restartLoop(){
+T.tracks.forEach(t=>{try{t.url&&URL.revokeObjectURL(t.url)}catch(e){}});
+T.tracks=[];T.ti=0;T.next=0;T.done=false;T.building=true;T.waiting=true;T.lastMarker=-1;
+setBgStatus("Starting again from the beginning…");
+fillAhead(T.buildId);
 }
 function startTrack(i,at,auto){
-const tr=T.tracks[i];if(!tr)return;
+const tr=T.tracks[i];if(!tr||!tr.url)return;
 T.ti=i;T.lastMarker=-1;
+for(let j=0;j<i-1;j++){const o=T.tracks[j];if(o&&o.url){try{URL.revokeObjectURL(o.url)}catch(e){}o.url=null}}
+if(T.order&&T.next<T.order.length)setTimeout(()=>fillAhead(T.buildId),0);
 A().src=tr.url;
 const go=()=>{
 if(at){try{audio.currentTime=at}catch(e){}}
@@ -478,8 +499,8 @@ const nq=stopNativeQ();
 T.buildId++;
 const had=nq||T.tracks.length||T.building;
 if(isTrackSrc())audio.pause();
-T.tracks.forEach(t=>{try{URL.revokeObjectURL(t.url)}catch(e){}});
-T.tracks=[];T.ti=0;T.done=false;T.waiting=false;T.building=false;T.valid=false;T.lastMarker=-1;
+T.tracks.forEach(t=>{try{t.url&&URL.revokeObjectURL(t.url)}catch(e){}});
+T.tracks=[];T.ti=0;T.done=false;T.waiting=false;T.building=false;T.valid=false;T.lastMarker=-1;T.order=null;T.next=0;T.filling=false;
 if(S.bg&&had){playing=false;updatePlayBtn()}
 setBgStatus("");
 }
@@ -494,11 +515,11 @@ let k=0;while(k+1<its.length&&its[k+1].t<=t+0.01)k++;
 if(dir>0){
 if(k+1<its.length)bgSeek(T.ti,its[k+1].t);
 else if(T.ti+1<T.tracks.length)startTrack(T.ti+1,0,playing);
-else if(T.done&&S.loop)startTrack(0,0,playing);
+else if(T.done&&S.loop)restartLoop();
 }else{
 if(t-its[k].t>1.5)bgSeek(T.ti,its[k].t);
 else if(k>0)bgSeek(T.ti,its[k-1].t);
-else if(T.ti>0){const pt=T.tracks[T.ti-1];startTrack(T.ti-1,pt.items[pt.items.length-1].t,playing)}
+else if(T.ti>0&&T.tracks[T.ti-1].url){const pt=T.tracks[T.ti-1];startTrack(T.ti-1,pt.items[pt.items.length-1].t,playing)}
 else bgSeek(T.ti,0);
 }
 }
@@ -520,8 +541,8 @@ renderCard();
 function onTrackEnded(){
 if(!isTrackSrc())return;
 if(T.ti+1<T.tracks.length){startTrack(T.ti+1,0,true);return}
-if(!T.done){T.waiting=true;setBgStatus("Preparing the next part\u2026");return}
-if(S.loop&&T.tracks.length){startTrack(0,0,true);return}
+if(!T.done){T.waiting=true;setBgStatus("Preparing the next part\u2026");fillAhead(T.buildId);return}
+if(S.loop&&T.tracks.length){restartLoop();return}
 playing=false;setPart("");updatePlayBtn();setMSState("paused");
 }
 /* ---------- screen-off with the iPhone's own voice: whole playlist queued natively + silent keep-alive track ---------- */
@@ -603,7 +624,8 @@ const last=n===order.length-1;
 if(S.gap>=0.3||last)qSilence(Math.max(0.3,S.gap),null,last?()=>{
 if(id!==NQ.id)return;
 NQ.active=false;
-if(S.loop&&queue.length){pos=queue.indexOf(order[0]);if(pos<0)pos=0;startNativeQ()}
+if(capped&&queue.length){const p=queue.indexOf(order[order.length-1]);pos=p<0?0:(p+1)%queue.length;startNativeQ()}
+else if(S.loop&&queue.length){pos=queue.indexOf(order[0]);if(pos<0)pos=0;startNativeQ()}
 else{playing=false;setPart("");keepAlive(false);updatePlayBtn();setMSState("paused");setBgStatus("")}
 }:null);
 });

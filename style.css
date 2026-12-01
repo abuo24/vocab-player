@@ -155,7 +155,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .stp button:active{transform:scale(.92)}
 .stp b{min-width:42px;font-size:16px;color:var(--text);font-variant-numeric:tabular-nums}
 .listbar{display:flex;gap:8px}
-.listbar button{flex:1;padding:9px 10px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--text);white-space:nowrap}
+.listbar button{flex:1 1 0;min-width:0;padding:9px 10px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #histBtn.on{background:var(--accent);color:#0d0f13;border-color:transparent}
 .time{width:42px;text-align:right;font-size:12px;color:var(--muted);flex:none;font-variant-numeric:tabular-nums}
 #list li.hhead{cursor:default;justify-content:space-between;color:var(--muted);font-size:12.5px;padding:8px 10px}
@@ -163,4 +163,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #list li.hhead button{color:var(--accent);font-weight:700;font-size:13px}
 #list li.flash{animation:flash 1.4s ease-out}
 @keyframes flash{0%,50%{background:rgba(138,164,255,.35)}100%{background:var(--panel2)}}
-@media(max-width:899px){.listpane{overflow:clip}.list-head{position:sticky;top:0;z-index:3;background:var(--panel);border-radius:20px 20px 0 0}}
+html,body{overflow-x:clip}
+.layout>section,.list-head,.list-head>*,.player>*{min-width:0}
+.quick{min-width:0}
+#goFab{display:none;position:fixed;right:16px;bottom:calc(20px + env(safe-area-inset-bottom,0px));width:50px;height:50px;border-radius:50%;background:var(--accent);color:#0d0f13;place-items:center;font-size:22px;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,.45);z-index:15}
+@media(max-width:899px){#goFab{display:grid}}
+@media(max-width:380px){.app{padding:12px 12px 80px}.ctl{width:48px;height:48px}.ctl.play{width:64px;height:64px}.controls{gap:10px}.pill{padding:7px 10px}}
+@media(max-width:899px){.app{padding-bottom:90px}}

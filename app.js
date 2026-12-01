@@ -638,6 +638,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 /* ---------- rendering ---------- */
 function renderCard(){
 card.classList.toggle("is-empty",!words.length);
+const fab=$("#goFab");if(fab)fab.style.visibility=words.length?"visible":"hidden";
 const it=current();
 $("#wordEl").textContent=it?it.w:(words.length?"Nothing here":"");
 $("#meaningEl").textContent=it?it.m:(words.length?"Pick another unit or filter below.":"");
@@ -1232,6 +1233,7 @@ if(e.target.closest("#histClear")){clearHistory();return}
 const h=e.target.closest("li[data-h]");if(h){playHistory(+h.dataset.h);return}
 const li=e.target.closest("li[data-i]");if(li)playFrom(+li.dataset.i)});
 $("#goCurBtn").onclick=goCurrent;
+$("#goFab").onclick=goCurrent;
 $("#histBtn").onclick=()=>setHistView(!histView);
 let tx=0,ty=0,swiped=false;
 card.addEventListener("touchstart",e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY},{passive:true});

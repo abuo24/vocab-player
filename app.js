@@ -173,7 +173,7 @@ const id=++runId;playing=true;updatePlayBtn();requestWake();
 while(alive(id)){
 const it=current();
 if(!it){pause();return}
-renderCard();
+renderCard();recordHistory(it);
 const steps=stepsFor(it),ans=answerKind();
 for(let r=0;r<S.repeat;r++){
 let ansDone=false;
@@ -424,19 +424,19 @@ T.valid=true;T.building=true;playing=true;updatePlayBtn();requestWake();
 T.ms=null;
 T.net=false;
 if(S.bgVoice==="natural"){
-setBgStatus("Preparing the natural voice…");
+setBgStatus("Preparing the natural voice\u2026");
 const it0=words[T.order[0]];
 try{await netClip(it0.w,"word");T.net=true}catch(e){T.net=false}
 if(id!==T.buildId)return;
 }
 if(!T.net){
 if(S.bgVoice==="natural")toast("Natural voice unavailable here, using the offline voice");
-setBgStatus("Loading the offline voice…");
+setBgStatus("Loading the offline voice\u2026");
 }
 try{if(!T.net)T.ms=await loadEngine()}catch(e){
 if(id!==T.buildId)return;
 T.building=false;T.valid=false;playing=false;updatePlayBtn();
-setBgStatus("Couldn’t load the offline voice. Check your internet and try again, or turn off Screen-off.","err");return;
+setBgStatus("Couldn\u2019t load the offline voice. Check your internet and try again, or turn off Screen-off.","err");return;
 }
 if(id!==T.buildId)return;
 fillAhead(id);
@@ -467,12 +467,12 @@ function bgStatusLine(){
 const total=T.order.length,ready=Math.min(T.next,total);
 if(T.next>=total)setBgStatus(`Ready: all ${total} words. You can lock your phone.`,"ok");
 else if(T.tracks.length-T.ti>=2)setBgStatus(`Playing ${total} words (${ready} prepared, the rest is prepared as it plays). You can lock your phone.`,"ok");
-else setBgStatus(`Preparing audio… ${ready}/${total} words. Keep the screen on for a moment.`);
+else setBgStatus(`Preparing audio\u2026 ${ready}/${total} words. Keep the screen on for a moment.`);
 }
 function restartLoop(){
 T.tracks.forEach(t=>{try{t.url&&URL.revokeObjectURL(t.url)}catch(e){}});
 T.tracks=[];T.ti=0;T.next=0;T.done=false;T.building=true;T.waiting=true;T.lastMarker=-1;
-setBgStatus("Starting again from the beginning…");
+setBgStatus("Starting again from the beginning\u2026");
 fillAhead(T.buildId);
 }
 function startTrack(i,at,auto){
@@ -535,7 +535,7 @@ T.lastMarker=k;
 const m=M[k],itemChanged=queue[pos]!==m.qi;
 const p=queue.indexOf(m.qi);if(p>=0)pos=p;
 revealed=m.reveal;setPart(m.part);
-if(itemChanged){const it=words[m.qi];if(it){LS.set("last",key(it));updateMeta(it)}markListCurrent(true)}
+if(itemChanged){const it=words[m.qi];if(it){LS.set("last",key(it));updateMeta(it);recordHistory(it)}markListCurrent(true)}
 renderCard();
 }
 function onTrackEnded(){
@@ -604,7 +604,7 @@ const mark=(part,rev)=>()=>{
 if(id!==NQ.id)return;
 const p=queue.indexOf(qi);const changed=queue[pos]!==qi;if(p>=0)pos=p;
 revealed=rev;setPart(part);
-if(changed){LS.set("last",key(it));markListCurrent(true);updateMeta(it)}
+if(changed){LS.set("last",key(it));markListCurrent(true);updateMeta(it);recordHistory(it)}
 renderCard();
 if(sleepAt&&Date.now()>=sleepAt){setSleep(0);invalidateBg();playing=false;updatePlayBtn();toast("Sleep timer: stopped")}
 };
@@ -674,6 +674,7 @@ $(".scope").style.display=(bs.length&&S.mode==="book")?"grid":"none";
 $("#scopeInfo").textContent=scopeInfo();
 }
 function renderList(){
+if(histView){renderHistory();return}
 const q=$("#search").value.trim().toLowerCase();
 const cur=queue[pos];
 const counts={all:0,learning:0,star:0,known:0};
@@ -703,6 +704,77 @@ function renderDelays(){const a=$("#dAns"),b=$("#dGap");if(a)a.textContent=fmtS(
 function renderAll(){renderScope();renderControls();renderCard();renderList();renderDelays()}
 let toastT;
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),2600)}
+/* ---------- listening history & go to current word ---------- */
+let hist=LS.get("hist",[]);if(!Array.isArray(hist))hist=[];
+let histView=false,histSaveT=null,histClearArm=0;
+function recordHistory(it){
+if(!it)return;
+const k=key(it);
+if(hist.length&&hist[0].k===k&&hist[0].b===it.b&&hist[0].u===it.u)return;
+hist=hist.filter(h=>!(h.k===k&&h.b===it.b&&h.u===it.u));
+hist.unshift({k,w:it.w,m:it.m,b:it.b,u:it.u,t:Date.now()});
+if(hist.length>300)hist.length=300;
+clearTimeout(histSaveT);histSaveT=setTimeout(()=>LS.set("hist",hist),800);
+if(histView)renderHistory();
+}
+const pad2=n=>(n<10?"0":"")+n;
+function timeLabel(t){const d=new Date(t);return pad2(d.getHours())+":"+pad2(d.getMinutes())}
+function dayLabel(t){
+const d=new Date(t),now=new Date();
+const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
+const diff=Math.round((day(now)-day(d))/86400000);
+if(diff===0)return "Today";if(diff===1)return "Yesterday";
+return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+}
+function renderHistory(){
+const q=$("#search").value.trim().toLowerCase();
+let html=`<li class="hhead"><span>${hist.length?hist.length+" recently listened":"History"}</span>${hist.length?'<button id="histClear">'+(Date.now()-histClearArm<3000?"Tap again to clear":"Clear")+'</button>':""}</li>`;
+let lastDay=null,n=0;
+hist.forEach((h,i)=>{
+if(q&&!(String(h.w).toLowerCase().includes(q)||String(h.m).toLowerCase().includes(q)))return;
+const day=dayLabel(h.t);
+if(day!==lastDay){lastDay=day;html+=`<li class="sec">${esc(day)}</li>`}
+n++;
+const where=[h.b,h.u].filter(Boolean).join(" \u00b7 ");
+html+=`<li data-h="${i}"><span class="time">${timeLabel(h.t)}</span><div class="txt"><b>${esc(h.w)}</b><span>${esc(h.m)}${where?" \u00b7 "+esc(where):""}</span></div></li>`;
+});
+if(!n)html+=`<li class="none">${hist.length?"No matching words":"Words you listen to will appear here"}</li>`;
+$("#list").innerHTML=html;
+}
+function setHistView(v){
+histView=v;
+$("#histBtn").classList.toggle("on",v);
+$("#tabs").style.display=v?"none":"";
+renderList();
+if(!v)markListCurrent(false);
+}
+function clearHistory(){
+if(Date.now()-histClearArm>3000){histClearArm=Date.now();renderHistory();setTimeout(()=>{if(histView)renderHistory()},3100);return}
+hist=[];histClearArm=0;LS.set("hist",hist);renderHistory();toast("History cleared");
+}
+function playHistory(i){
+const h=hist[i];if(!h)return;
+let idx=words.findIndex(x=>key(x)===h.k&&x.b===h.b&&x.u===h.u);
+if(idx<0)idx=words.findIndex(x=>key(x)===h.k);
+if(idx<0){toast("This word is no longer in your list");return}
+if(!inFilter(idx)){
+invalidateBg();if(playing)pause();
+S.mode="all";S.filter="all";saveS();
+buildQueue(idx);renderScope();renderControls();
+toast("Switched to All words to play this word");
+}
+setHistView(false);
+playFrom(idx);
+}
+function goCurrent(){
+const it=current();
+if(!it){toast("Nothing selected yet");return}
+if(histView)setHistView(false);
+const s=$("#search");if(s.value){s.value="";renderList()}
+markListCurrent(false);
+const li=document.querySelector("#list li.cur");
+if(li){li.scrollIntoView({behavior:"smooth",block:"center"});li.classList.remove("flash");void li.offsetWidth;li.classList.add("flash")}
+}
 /* ---------- marks ---------- */
 function toggleMark(set){
 const it=current();if(!it)return;const k=key(it);
@@ -1155,7 +1227,12 @@ if(playing)pause();
 buildQueue();revealed=!S.quiz;renderAll();markListCurrent(true);
 });
 $("#search").addEventListener("input",()=>renderList());
-$("#list").addEventListener("click",e=>{const li=e.target.closest("li[data-i]");if(li)playFrom(+li.dataset.i)});
+$("#list").addEventListener("click",e=>{
+if(e.target.closest("#histClear")){clearHistory();return}
+const h=e.target.closest("li[data-h]");if(h){playHistory(+h.dataset.h);return}
+const li=e.target.closest("li[data-i]");if(li)playFrom(+li.dataset.i)});
+$("#goCurBtn").onclick=goCurrent;
+$("#histBtn").onclick=()=>setHistView(!histView);
 let tx=0,ty=0,swiped=false;
 card.addEventListener("touchstart",e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY},{passive:true});
 card.addEventListener("touchend",e=>{
